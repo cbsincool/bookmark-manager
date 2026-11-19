@@ -32,14 +32,14 @@ export function App() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto">
+      <NavBar activeTab={activeTab} onTabChange={setActiveTab} />
+
+      <main className="min-h-0 flex-1 overflow-y-auto">
         {activeTab === 'search' && <SearchPanel />}
         {activeTab === 'organize' && <OrganizeWizard />}
         {activeTab === 'dedup' && <DedupReport />}
         {activeTab === 'settings' && <SettingsPage />}
       </main>
-
-      <NavBar activeTab={activeTab} onTabChange={setActiveTab} />
     </div>
   );
 }

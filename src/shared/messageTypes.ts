@@ -3,6 +3,7 @@ export type MessageRequest =
   | { type: 'GENERATE_EMBEDDINGS_BATCH'; texts: readonly string[] }
   | { type: 'SEARCH'; query: string }
   | { type: 'GET_ALL_BOOKMARKS' }
+  | { type: 'DELETE_BOOKMARKS'; ids: readonly string[] }
   | { type: 'DEDUP_SCAN'; scope?: { folderIds?: readonly string[] } }
   | { type: 'DEDUP_EXECUTE'; keepIds: readonly string[]; deleteIds: readonly string[] }
   | { type: 'DEDUP_MANUAL_FORCE'; bookmarkIds: readonly string[] }
@@ -25,6 +26,7 @@ export type MessageRequest =
   | { type: 'GET_SETTINGS' }
   | { type: 'UPDATE_SETTINGS'; settings: Partial<import('./types').AppSettings> }
   | { type: 'TEST_AI_CONNECTION' }
+  | { type: 'TEST_SEMANTIC_CONNECTION' }
   | { type: 'REBUILD_INDEX' }
   | { type: 'GET_INDEX_STATS' }
   | { type: 'PING' };

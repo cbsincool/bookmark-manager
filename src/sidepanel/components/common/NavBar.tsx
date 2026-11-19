@@ -17,18 +17,22 @@ const tabs: { key: Tab; labelKey: string; icon: string }[] = [
 
 export function NavBar({ activeTab, onTabChange }: NavBarProps) {
   return (
-    <nav className="bottom-nav">
-      {tabs.map((tab) => (
-        <button
-          key={tab.key}
-          onClick={() => onTabChange(tab.key)}
-          data-active={activeTab === tab.key}
-          className="nav-item"
-        >
-          <span className="nav-icon">{tab.icon}</span>
-          <span className="nav-label">{t(tab.labelKey)}</span>
-        </button>
-      ))}
+    <nav className="top-nav" aria-label={t('nav.label')}>
+      {tabs.map((tab) => {
+        const isActive = activeTab === tab.key;
+        return (
+          <button
+            key={tab.key}
+            onClick={() => onTabChange(tab.key)}
+            data-active={isActive}
+            aria-current={isActive ? 'page' : undefined}
+            className="nav-item"
+          >
+            <span className="nav-icon" aria-hidden="true">{tab.icon}</span>
+            <span className="nav-label">{t(tab.labelKey)}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 }

@@ -47,11 +47,63 @@ function TextInput({ label, value, onChange, onBlur, type = 'text', placeholder 
   );
 }
 
+interface SemanticCheck {
+  readonly ok: boolean;
+  readonly endpoint: string;
+  readonly dimensions?: number;
+  readonly score?: number;
+  readonly error?: string;
+}
+
+interface SemanticTestResult {
+  readonly embedding: SemanticCheck;
+  readonly reranker: SemanticCheck;
+}
+
+/** 语义服务单项测试结果：左侧色条表达成败，右侧给出维度/分数或原始错误 */
+function ServiceTestRow({
+  label,
+  check,
+  successText,
+}: {
+  label: string;
+  check: SemanticCheck;
+  successText: string;
+}) {
+  return (
+    <div
+      className={`flex items-start gap-2 rounded-lg border-l-2 bg-gray-50 px-3 py-2 text-xs ${
+        check.ok ? 'border-l-success' : 'border-l-danger'
+      }`}
+    >
+      <span
+        className={`mt-px leading-none ${check.ok ? 'text-success' : 'text-danger'}`}
+        aria-hidden="true"
+      >
+        {check.ok ? '✓' : '✕'}
+      </span>
+      <p className="min-w-0 leading-relaxed">
+        <span className="font-medium text-gray-700">{label}</span>
+        <span className={`ml-1.5 break-all ${check.ok ? 'text-gray-500' : 'text-danger'}`}>
+          {check.ok
+            ? successText
+            : t('settings.semantic.test.failed', {
+                error: check.error ?? t('settings.semantic.test.unknown'),
+                endpoint: check.endpoint,
+              })}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { settings, updateSettings, isLoading } = useSettings();
   const { stats, refresh: refreshStats } = useIndexStats();
   const [testResult, setTestResult] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
+  const [semanticTest, setSemanticTest] = useState<SemanticTestResult | null>(null);
+  const [isTestingSemantic, setIsTestingSemantic] = useState(false);
   const [isRebuilding, setIsRebuilding] = useState(false);
 
   const { progress: rebuildProgress } = useProgressListener('REBUILD_INDEX_PROGRESS');
@@ -78,8 +130,8 @@ export function SettingsPage() {
   const handleBlurEndpoint = useCallback((v: string) => { updateSettings({ apiEndpoint: v }); setTestResult(null); }, [updateSettings]);
   const handleBlurKey = useCallback((v: string) => { updateSettings({ apiKey: v }); setTestResult(null); }, [updateSettings]);
   const handleBlurModel = useCallback((v: string) => { updateSettings({ apiModel: v }); setTestResult(null); }, [updateSettings]);
-  const handleBlurEmbedding = useCallback((v: string) => { updateSettings({ embeddingEndpoint: v }); }, [updateSettings]);
-  const handleBlurReranker = useCallback((v: string) => { updateSettings({ rerankerEndpoint: v }); }, [updateSettings]);
+  const handleBlurEmbedding = useCallback((v: string) => { updateSettings({ embeddingEndpoint: v }); setSemanticTest(null); }, [updateSettings]);
+  const handleBlurReranker = useCallback((v: string) => { updateSettings({ rerankerEndpoint: v }); setSemanticTest(null); }, [updateSettings]);
 
   if (isLoading) {
     return <div className="p-4 text-gray-400">Loading...</div>;
@@ -101,6 +153,33 @@ export function SettingsPage() {
       setTestResult(`❌ ${t('settings.ai.connectFailed', { error: err instanceof Error ? err.message : String(err) })}`);
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  const handleTestSemantic = async () => {
+    setSemanticTest(null);
+    setIsTestingSemantic(true);
+    try {
+      // 先落盘，后台测试读的是已保存的设置——避免用户改完地址没失焦就点测试
+      await updateSettings({ embeddingEndpoint, rerankerEndpoint });
+      const resp = await chrome.runtime.sendMessage({ type: 'TEST_SEMANTIC_CONNECTION' });
+      if (resp?.success) {
+        setSemanticTest(resp.data as SemanticTestResult);
+      } else {
+        const error = resp?.error ?? t('settings.semantic.test.unknown');
+        setSemanticTest({
+          embedding: { ok: false, endpoint: embeddingEndpoint.trim(), error },
+          reranker: { ok: false, endpoint: rerankerEndpoint.trim(), error },
+        });
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      setSemanticTest({
+        embedding: { ok: false, endpoint: embeddingEndpoint.trim(), error },
+        reranker: { ok: false, endpoint: rerankerEndpoint.trim(), error },
+      });
+    } finally {
+      setIsTestingSemantic(false);
     }
   };
 
@@ -178,18 +257,63 @@ export function SettingsPage() {
         <TextInput
           label={t('settings.semantic.embedding')}
           value={embeddingEndpoint}
-          onChange={setEmbeddingEndpoint}
+          onChange={(v) => { setEmbeddingEndpoint(v); setSemanticTest(null); }}
           onBlur={handleBlurEmbedding}
           placeholder="http://localhost:8080"
         />
         <TextInput
           label={t('settings.semantic.reranker')}
           value={rerankerEndpoint}
-          onChange={setRerankerEndpoint}
+          onChange={(v) => { setRerankerEndpoint(v); setSemanticTest(null); }}
           onBlur={handleBlurReranker}
           placeholder="http://localhost:8081"
         />
         <p className="text-xs text-gray-400">{t('settings.semantic.hint')}</p>
+        <div className="space-y-2">
+          <button
+            onClick={handleTestSemantic}
+            disabled={isTestingSemantic}
+            className="flex items-center gap-2 px-3 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {isTestingSemantic && (
+              <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin inline-block" />
+            )}
+            {isTestingSemantic
+              ? t('settings.semantic.testing')
+              : t('settings.semantic.testConnection')}
+          </button>
+          {semanticTest && (
+            <div className="space-y-1.5" role="status" aria-live="polite">
+              <ServiceTestRow
+                label={t('settings.semantic.embedding')}
+                check={semanticTest.embedding}
+                successText={
+                  semanticTest.embedding.dimensions !== undefined
+                    ? t('settings.semantic.test.embeddingOk', {
+                        dims: semanticTest.embedding.dimensions,
+                      })
+                    : t('settings.semantic.test.ok')
+                }
+              />
+              <ServiceTestRow
+                label={t('settings.semantic.reranker')}
+                check={semanticTest.reranker}
+                successText={
+                  semanticTest.reranker.score !== undefined
+                    ? t('settings.semantic.test.rerankerOk', {
+                        score: semanticTest.reranker.score.toFixed(3),
+                      })
+                    : t('settings.semantic.test.ok')
+                }
+              />
+            </div>
+          )}
+          {semanticTest && (!semanticTest.embedding.ok || !semanticTest.reranker.ok) && (
+            <p className="text-xs leading-relaxed text-gray-400">
+              {t('settings.semantic.test.troubleshoot')}
+            </p>
+          )}
+        </div>
       </Section>
 
       <Section title={t('settings.search.title')}>

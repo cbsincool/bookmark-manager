@@ -13,7 +13,7 @@ import { callCloudAPI, resolveChatEndpoint, resolveMessagesEndpoint, buildClassi
 import { handleNewBookmark } from './realtimeArchiver';
 import { BookmarkDB } from '@/shared/db';
 import { cosineSimilarity } from '@/shared/vectorSearch';
-import { DEFAULT_SETTINGS, BATCH_SIZE, MAX_BATCH_SIZE, LEGACY_DEFAULT_CATEGORIES, ASSIGN_ACCEPT_THRESHOLD, UNCLASSIFIED_DIR, NEUTRAL_SCORE, DEDUP_WEIGHTS, STORES, MIN_FALLBACK_FOR_REFINE, MIN_BARE_FOR_SPLIT, MIN_TOP_FOR_KEEP, NO_SPLIT_TOPS } from '@/shared/constants';
+import { DEFAULT_SETTINGS, DEFAULT_EMBEDDING_ENDPOINT, DEFAULT_RERANKER_ENDPOINT, BATCH_SIZE, MAX_BATCH_SIZE, LEGACY_DEFAULT_CATEGORIES, ASSIGN_ACCEPT_THRESHOLD, UNCLASSIFIED_DIR, NEUTRAL_SCORE, DEDUP_WEIGHTS, STORES, MIN_FALLBACK_FOR_REFINE, MIN_BARE_FOR_SPLIT, MIN_TOP_FOR_KEEP, NO_SPLIT_TOPS } from '@/shared/constants';
 import type { AppSettings, QualityScores, BookmarkNode, OrganizeStats, OrganizeMode, OrganizeSnapshot } from '@/shared/types';
 import type { MessageRequest, MessageResponse, AsyncTask } from '@/shared/messageTypes';
 
@@ -71,6 +71,9 @@ async function handleMessage(msg: MessageRequest): Promise<unknown> {
 
     case 'GET_ALL_BOOKMARKS':
       return getAllBookmarks();
+
+    case 'DELETE_BOOKMARKS':
+      return handleDeleteBookmarks(msg.ids);
 
     case 'GENERATE_EMBEDDING': {
       // Float32Array does not survive chrome.runtime.sendMessage's JSON
@@ -148,6 +151,9 @@ async function handleMessage(msg: MessageRequest): Promise<unknown> {
     case 'TEST_AI_CONNECTION':
       return handleTestAIConnection();
 
+    case 'TEST_SEMANTIC_CONNECTION':
+      return handleTestSemanticConnection();
+
     case 'GET_INDEX_STATS':
       return handleGetIndexStats();
 
@@ -176,14 +182,24 @@ async function handleSearch(query: string): Promise<unknown> {
 
   const allVectors = await db.getAllVectors();
 
-  // Generate query embedding
-  const queryVector = await generateEmbedding(query, settings.embeddingEndpoint);
+  // 语义检索依赖外部向量服务；它挂了不该让整个搜索返回空——字面/模糊匹配
+  // 仍然能在本地完成，所以这里降级而不是抛错，并把原因回传给界面提示用户。
+  let queryVector: Float32Array | null = null;
+  let embeddingError: string | null = null;
+  try {
+    queryVector = await generateEmbedding(query, settings.embeddingEndpoint);
+  } catch (err) {
+    embeddingError = err instanceof Error ? err.message : String(err);
+    console.warn('[BM] Semantic search unavailable:', err);
+  }
 
   // Semantic search
-  const semanticResults = allVectors.map((v) => ({
-    id: v.id,
-    semanticScore: cosineSimilarity(queryVector, v.vector),
-  }));
+  const semanticResults = queryVector
+    ? allVectors.map((v) => ({
+        id: v.id,
+        semanticScore: cosineSimilarity(queryVector, v.vector),
+      }))
+    : [];
 
   // Take top-K semantic candidates (exclude near-zero similarity items)
   const TOP_K = 50;
@@ -223,6 +239,7 @@ async function handleSearch(query: string): Promise<unknown> {
   return {
     bookmarks: filteredBookmarks,
     semanticScores: rerankResults,
+    embeddingError,
     settings: {
       fuzzyWeight: settings.searchFuzzyWeight,
       semanticWeight: settings.searchSemanticWeight,
@@ -331,6 +348,46 @@ async function handleDedupExecute(
     await db.deleteVector(id);
   }
   return { deleted: deleteIds.length };
+}
+
+/**
+ * 删除一组书签：先记进 deletedBookmarks（去重模块的撤销仍可用），再删书签与向量。
+ * 单条失败不影响同批其余条目，失败 id 回传给界面保留在结果里。
+ */
+async function handleDeleteBookmarks(
+  ids: readonly string[],
+): Promise<{ deletedIds: string[]; failedIds: string[] }> {
+  const allBookmarks = await getAllBookmarks();
+  const byId = new Map(allBookmarks.map((b) => [b.id, b]));
+  const deletedIds: string[] = [];
+  const failedIds: string[] = [];
+
+  for (const id of ids) {
+    const bm = byId.get(id);
+    if (!bm) {
+      failedIds.push(id);
+      continue;
+    }
+
+    try {
+      const [node] = await chrome.bookmarks.get(id);
+      if (node) {
+        await db.saveDeletedBookmark({
+          ...bm,
+          parentId: node.parentId ?? '',
+          index: node.index ?? 0,
+        });
+      }
+      await removeBookmark(id);
+      await db.deleteVector(id);
+      deletedIds.push(id);
+    } catch (err) {
+      console.warn(`[BM] Failed to delete bookmark ${id}:`, err);
+      failedIds.push(id);
+    }
+  }
+
+  return { deletedIds, failedIds };
 }
 
 async function handleDedupUndo(
@@ -1631,6 +1688,59 @@ async function handleTestAIConnection(): Promise<{ ok: boolean; message: string 
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, message: `无法连接到 ${chatUrl}\n${msg}` };
   }
+}
+
+interface SemanticCheck {
+  readonly ok: boolean;
+  /** 实际请求的地址（输入为空时回退到默认值，回传给界面便于排查） */
+  readonly endpoint: string;
+  readonly dimensions?: number;
+  readonly score?: number;
+  readonly error?: string;
+}
+
+/**
+ * 测试语义链路的两项外部服务。两个请求并行发出，各自返回结果——
+ * 一个挂了不影响另一个的结论，设置页可以分别显示状态。
+ */
+async function handleTestSemanticConnection(): Promise<{
+  embedding: SemanticCheck;
+  reranker: SemanticCheck;
+}> {
+  const settings = await getSettings();
+  const embeddingEndpoint =
+    settings.embeddingEndpoint.trim() || DEFAULT_EMBEDDING_ENDPOINT;
+  const rerankerEndpoint =
+    settings.rerankerEndpoint.trim() || DEFAULT_RERANKER_ENDPOINT;
+
+  const checkEmbedding = async (): Promise<SemanticCheck> => {
+    try {
+      const vector = await generateEmbedding('connection test', embeddingEndpoint);
+      return { ok: true, endpoint: embeddingEndpoint, dimensions: vector.length };
+    } catch (err) {
+      return {
+        ok: false,
+        endpoint: embeddingEndpoint,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  };
+
+  const checkReranker = async (): Promise<SemanticCheck> => {
+    try {
+      const scores = await rerank('connection test', ['connection test'], rerankerEndpoint);
+      return { ok: true, endpoint: rerankerEndpoint, score: scores[0] ?? 0 };
+    } catch (err) {
+      return {
+        ok: false,
+        endpoint: rerankerEndpoint,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  };
+
+  const [embedding, reranker] = await Promise.all([checkEmbedding(), checkReranker()]);
+  return { embedding, reranker };
 }
 
 // --- Index ---

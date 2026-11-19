@@ -190,28 +190,47 @@
     color: var(--color-gray-400);
   }
 
-  /* 底部导航：图标 + 标签，激活项是紫色药丸 */
-  .bottom-nav {
+  /*
+   * 顶部导航：贴在标题栏下方的一排「索引页签」。
+   * 激活态用底部 2px 指示条 + 极淡的紫色渐隐，不用实心药丸——
+   * 页签横排时药丸会变成一整块色块，把标题栏和内容一起压沉。
+   */
+  .top-nav {
     display: flex;
     align-items: stretch;
     gap: 2px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 0 12px;
     background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(10px);
-    border-top: 1px solid var(--color-outline);
+    border-bottom: 1px solid var(--color-outline);
   }
 
   .nav-item {
     position: relative;
     flex: 1;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 2px;
-    padding: 5px 0 4px;
-    border-radius: 10px;
+    justify-content: center;
+    gap: 5px;
+    height: 42px;
+    padding: 0 2px;
+    border-radius: 10px 10px 0 0;
     color: var(--color-gray-500);
+    white-space: nowrap;
     transition: color 0.18s ease, background 0.18s ease;
+  }
+
+  .nav-item::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -1px;
+    width: 24px;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--color-primary);
+    transform: translateX(-50%) scaleX(0);
+    transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
   }
 
   .nav-item:hover {
@@ -220,39 +239,201 @@
   }
 
   .nav-item[data-active='true'] {
-    color: var(--color-primary);
-    background: var(--color-primary-tint);
+    color: var(--color-primary-strong);
+    background: linear-gradient(
+      180deg,
+      rgba(103, 80, 164, 0.08),
+      rgba(103, 80, 164, 0.015)
+    );
   }
 
-  /* 激活图标背后的紫色药丸 */
+  .nav-item[data-active='true']::after {
+    transform: translateX(-50%) scaleX(1);
+  }
+
   .nav-icon {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 22px;
-    border-radius: 11px;
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1;
     filter: grayscale(1);
     opacity: 0.6;
-    transition: filter 0.18s ease, opacity 0.18s ease, background 0.18s ease;
+    transition: opacity 0.18s ease;
   }
 
-  /* 强调靠紫色药丸和标签，图标本身保持单色——彩色 emoji 会把这个界面拉回玩具感 */
+  /* 强调靠指示条和文字颜色，图标本身保持单色——彩色 emoji 会把这个界面拉回玩具感 */
   .nav-item[data-active='true'] .nav-icon,
   .nav-item:hover .nav-icon {
     opacity: 0.95;
   }
 
   .nav-item[data-active='true'] .nav-icon {
-    background: rgba(103, 80, 164, 0.12);
     opacity: 1;
   }
 
   .nav-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 500;
     letter-spacing: 0.01em;
+  }
+
+  .nav-item[data-active='true'] .nav-label {
+    font-weight: 600;
+  }
+
+  /* --- 搜索：输入框 --- */
+
+  .search-box {
+    position: relative;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 40px;
+    padding: 0 36px 0 34px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-outline-strong);
+    border-radius: 12px;
+    font-size: 12.5px;
+    color: var(--color-on-surface);
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .search-input::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  .search-input:focus {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px rgba(103, 80, 164, 0.12);
+  }
+
+  .search-glyph {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    transform: translateY(-50%);
+    color: var(--color-gray-400);
+    pointer-events: none;
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    transform: translateY(-50%);
+    color: var(--color-gray-400);
+    font-size: 14px;
+    line-height: 1;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .search-clear:hover {
+    background: var(--color-surface-3);
+    color: var(--color-gray-700);
+  }
+
+  /* --- 搜索结果卡 --- */
+
+  .result-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    width: 100%;
+    padding: 10px 12px;
+    text-align: left;
+    background: var(--color-surface);
+    border: 1px solid var(--color-outline);
+    border-radius: 12px;
+    transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .result-card:hover {
+    border-color: var(--color-outline-strong);
+    background: var(--color-surface-2);
+  }
+
+  .result-card[data-selected='true'] {
+    border-color: rgba(103, 80, 164, 0.5);
+    background: var(--color-primary-tint);
+    box-shadow: inset 0 0 0 1px rgba(103, 80, 164, 0.14);
+  }
+
+  /* 卡片左侧的勾选按钮：常驻显示，点一下即可进入多选 */
+  .select-btn {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    line-height: 0;
+    cursor: pointer;
+  }
+
+  /* 「批量选择 / 全选」药丸：比纯文字按钮更容易被看见 */
+  .select-mode-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(103, 80, 164, 0.22);
+    background: var(--color-primary-tint);
+    color: var(--color-primary-strong);
+    font-size: 11px;
+    font-weight: 500;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .select-mode-btn:hover {
+    border-color: rgba(103, 80, 164, 0.36);
+    background: rgba(103, 80, 164, 0.14);
+  }
+
+  /* 自定义勾选框：原生 checkbox 在不同 DPI 下尺寸不齐 */
+  .select-box {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 1px;
+    border: 1.5px solid var(--color-gray-300);
+    border-radius: 5px;
+    background: var(--color-surface);
+    color: #fff;
+    font-size: 10px;
+    line-height: 1;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .result-card[data-selected='true'] .select-box {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+  }
+
+  /* 多选操作坞：贴着滚动区底部，滚长列表时也够得着 */
+  .selection-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px -16px -16px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--color-outline);
   }
 
   /*

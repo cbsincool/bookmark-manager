@@ -33,11 +33,14 @@ const SEMANTIC_MAX_ITEMS = 5;
 const MAX_PER_TIER = 30;
 
 export function useSearch() {
-  const { setSections, setLoading } = useSearchStore();
+  const { setSections, setLoading, setSearchError, setSemanticUnavailable } = useSearchStore();
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
   const search = useCallback(async (query: string) => {
     const trimmed = query.trim();
+    setSearchError(null);
+    setSemanticUnavailable(false);
+
     if (!trimmed) {
       setSections([]);
       return;
@@ -49,14 +52,21 @@ export function useSearch() {
       const resp = await chrome.runtime.sendMessage({ type: 'SEARCH', query: trimmed });
       if (!resp?.success) {
         setSections([]);
+        setSearchError(resp?.error ?? 'Unknown error');
         return;
       }
 
-      const { bookmarks, semanticScores, settings } = resp.data as {
+      const { bookmarks, semanticScores, embeddingError, settings } = resp.data as {
         bookmarks: BookmarkNode[];
         semanticScores: { id: string; semanticScore: number; rerankScore: number }[];
+        embeddingError?: string | null;
         settings: { fuzzyWeight: number; semanticWeight: number; collapseThreshold: number };
       };
+
+      if (embeddingError) {
+        console.warn('[Search] Semantic search degraded:', embeddingError);
+        setSemanticUnavailable(true);
+      }
 
       // 路径命中仍保留（需求要求支持按文件夹路径搜索），但权重最低，
       // 以免标题命中被同分级的路径命中淹没。
@@ -164,10 +174,11 @@ export function useSearch() {
     } catch (err) {
       console.error('Search failed:', err);
       setSections([]);
+      setSearchError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [setSections, setLoading]);
+  }, [setSections, setLoading, setSearchError, setSemanticUnavailable]);
 
   const debouncedSearch = useCallback((query: string) => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
