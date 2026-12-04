@@ -20,7 +20,7 @@ describe('moveBookmarks', () => {
 
     const result = await moveBookmarks([a, b], to);
 
-    expect(result).toEqual({ moved: 2, failed: 0, failures: [] });
+    expect(result).toEqual({ moved: 2, failed: 0, failures: [], movedIds: [a, b] });
     expect(fake.parentOf(a)).toBe(to);
     expect(fake.parentOf(b)).toBe(to);
   });

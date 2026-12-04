@@ -316,6 +316,8 @@ export interface MoveResult {
   readonly moved: number;
   readonly failed: number;
   readonly failures: readonly string[];
+  /** 真正移动成功的 id，供界面精确更新本地结果（部分失败时用） */
+  readonly movedIds: readonly string[];
 }
 
 /**
@@ -330,22 +332,24 @@ export async function moveBookmarks(
 ): Promise<MoveResult> {
   const [target] = await chrome.bookmarks.get(targetFolderId).catch(() => []);
   if (!target || target.url) {
-    return { moved: 0, failed: ids.length, failures: ['目标不是目录'] };
+    return { moved: 0, failed: ids.length, failures: ['目标不是目录'], movedIds: [] };
   }
 
   let moved = 0;
   let failed = 0;
   const failures: string[] = [];
+  const movedIds: string[] = [];
   for (const id of ids) {
     try {
       await chrome.bookmarks.move(id, { parentId: targetFolderId });
       moved++;
+      movedIds.push(id);
     } catch (err) {
       failed++;
       if (failures.length < 5) failures.push(`${id}: ${String(err)}`);
     }
   }
-  return { moved, failed, failures };
+  return { moved, failed, failures, movedIds };
 }
 
 /**

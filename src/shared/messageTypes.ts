@@ -20,6 +20,7 @@ export type MessageRequest =
   | { type: 'ORGANIZE_SNAPSHOT_INFO' }
   | { type: 'ORGANIZE_ROLLBACK' }
   | { type: 'GET_FOLDER_STRUCTURE' }
+  | { type: 'GET_FOLDER_CHOICES' }
   | { type: 'GET_FOLDER_BOOKMARKS'; folderId: string }
   | { type: 'MOVE_BOOKMARKS'; ids: readonly string[]; targetFolderId: string }
   | { type: 'MERGE_FOLDERS'; sourceIds: readonly string[]; targetFolderId: string }

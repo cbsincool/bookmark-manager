@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SearchResultGroup, SearchSection } from '@/shared/types';
+import type { SearchResult, SearchResultGroup, SearchSection } from '@/shared/types';
 
 interface SearchState {
   readonly query: string;
@@ -17,6 +17,7 @@ interface SearchState {
   readonly toggleGroup: (sectionIndex: number, groupIndex: number) => void;
   readonly toggleSection: (sectionIndex: number) => void;
   readonly removeBookmarks: (ids: readonly string[]) => void;
+  readonly applyMovedPath: (ids: readonly string[], folderPath: string) => void;
 }
 
 export const useSearchStore = create<SearchState>((set, get) => ({
@@ -73,6 +74,27 @@ export const useSearchStore = create<SearchState>((set, get) => ({
         return { ...section, groups };
       })
       .filter((section) => section.groups.length > 0);
+
+    set({ sections });
+  },
+  /** 移动成功后只改本地路径，避免为了刷新一条路径重新跑一次语义搜索 */
+  applyMovedPath: (ids, folderPath) => {
+    if (ids.length === 0) return;
+    const moved = new Set(ids);
+
+    const update = (result: SearchResult): SearchResult =>
+      moved.has(result.bookmark.id)
+        ? { ...result, bookmark: { ...result.bookmark, path: folderPath } }
+        : result;
+
+    const sections = get().sections.map((section) => ({
+      ...section,
+      groups: section.groups.map((group) => ({
+        ...group,
+        representative: update(group.representative),
+        similar: group.similar.map(update),
+      })),
+    }));
 
     set({ sections });
   },

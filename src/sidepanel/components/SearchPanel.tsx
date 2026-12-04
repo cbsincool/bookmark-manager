@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchStore } from '../stores/searchStore';
 import { useSearch } from '../hooks/useSearch';
 import { SimilarGroup } from './SimilarGroup';
+import { MoveToFolderDialog, type FolderChoice } from './MoveToFolderDialog';
 import { t } from '../i18n';
 
 /** 二次确认的有效期：超时后按钮退回「删除」，避免误触 */
@@ -25,6 +26,7 @@ export function SearchPanel() {
     toggleGroup,
     toggleSection,
     removeBookmarks,
+    applyMovedPath,
   } = useSearchStore();
   const { search } = useSearch();
 
@@ -32,6 +34,7 @@ export function SearchPanel() {
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
 
   const totalResults = sections.reduce((sum, section) => sum + sectionCount(section), 0);
@@ -68,6 +71,7 @@ export function SearchPanel() {
     setSelectionMode(false);
     setSelectedIds([]);
     setConfirming(false);
+    setMoveOpen(false);
   };
 
   const enterSelection = () => {
@@ -157,6 +161,28 @@ export function SearchPanel() {
     } finally {
       setIsDeleting(false);
     }
+  };
+
+  const handleMoved = (
+    movedIds: readonly string[],
+    folder: FolderChoice,
+    failed: number,
+  ) => {
+    setMoveOpen(false);
+    applyMovedPath(movedIds, folder.path);
+
+    if (failed > 0) {
+      const moved = new Set(movedIds);
+      setSelectedIds((prev) => prev.filter((id) => !moved.has(id)));
+      setStatus({ kind: 'error', text: t('search.movePartial', { count: failed }) });
+      return;
+    }
+
+    exitSelection();
+    setStatus({
+      kind: 'ok',
+      text: t('search.moveSuccess', { count: movedIds.length, folder: folder.path }),
+    });
   };
 
   return (
@@ -314,6 +340,28 @@ export function SearchPanel() {
           <span className="text-[10px] text-gray-500">{t('search.selectedUnit')}</span>
 
           <div className="ml-auto flex items-center gap-1.5">
+            <button
+              onClick={() => {
+                setConfirming(false);
+                setMoveOpen(true);
+              }}
+              disabled={selectedIds.length === 0 || isDeleting}
+              className="btn-tonal"
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <path d="M2 5.5V4a1 1 0 0 1 1-1h3l1 1.5h5a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5.5Z" />
+                <path d="M6 8.5h4M8.4 6.6 10.3 8.5 8.4 10.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {t('search.move')}
+            </button>
             <button onClick={exitSelection} className="btn-text">
               {t('search.selectExit')}
             </button>
@@ -330,6 +378,14 @@ export function SearchPanel() {
             </button>
           </div>
         </div>
+      )}
+
+      {moveOpen && (
+        <MoveToFolderDialog
+          ids={selectedIds}
+          onClose={() => setMoveOpen(false)}
+          onMoved={handleMoved}
+        />
       )}
     </div>
   );

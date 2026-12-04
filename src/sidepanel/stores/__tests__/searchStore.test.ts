@@ -72,3 +72,28 @@ describe('searchStore.removeBookmarks', () => {
     expect(useSearchStore.getState().sections).toBe(initial);
   });
 });
+
+describe('searchStore.applyMovedPath', () => {
+  beforeEach(() => {
+    useSearchStore.setState({ query: 'x', sections: [], isLoading: false });
+  });
+
+  it('updates the path of moved results and leaves the rest alone', () => {
+    useSearchStore.setState({ sections: [section('title', [group('a', ['b'])])] });
+
+    useSearchStore.getState().applyMovedPath(['a'], 'Bookmarks Bar/React');
+
+    const [groups] = useSearchStore.getState().sections[0].groups;
+    expect(groups.representative.bookmark.path).toBe('Bookmarks Bar/React');
+    expect(groups.similar[0].bookmark.path).toBe('Bar');
+  });
+
+  it('ignores an empty id list', () => {
+    const initial = [section('title', [group('a', [])])];
+    useSearchStore.setState({ sections: initial });
+
+    useSearchStore.getState().applyMovedPath([], 'Elsewhere');
+
+    expect(useSearchStore.getState().sections).toBe(initial);
+  });
+});

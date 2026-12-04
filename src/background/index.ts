@@ -133,6 +133,9 @@ async function handleMessage(msg: MessageRequest): Promise<unknown> {
     case 'GET_FOLDER_STRUCTURE':
       return handleGetFolderStructure();
 
+    case 'GET_FOLDER_CHOICES':
+      return handleGetFolderChoices();
+
     case 'GET_FOLDER_BOOKMARKS':
       return getFolderBookmarks(msg.folderId);
 
@@ -1637,6 +1640,48 @@ async function handleGetFolderStructure(): Promise<unknown> {
   }
 
   return collectFolders(root, '');
+}
+
+/**
+ * 搜索页「移动到文件夹」用的完整目录清单。
+ *
+ * 与 GET_FOLDER_STRUCTURE 的差别：会包含「书签栏」「其他书签」这些根目录本身，
+ * 并且覆盖所有根（旧实现只遍历书签栏，其他书签下的目录会缺席）。
+ * depth 用于界面的缩进层级。
+ */
+async function handleGetFolderChoices(): Promise<unknown> {
+  const tree = await chrome.bookmarks.getTree();
+  const root = tree[0];
+  if (!root) return [];
+
+  interface FolderChoice {
+    id: string;
+    title: string;
+    path: string;
+    depth: number;
+    count: number;
+  }
+
+  const results: FolderChoice[] = [];
+
+  function walk(node: chrome.bookmarks.BookmarkTreeNode, parentPath: string, depth: number): void {
+    for (const child of node.children ?? []) {
+      if (child.url) continue;
+
+      const path = parentPath ? `${parentPath}/${child.title}` : child.title;
+      results.push({
+        id: child.id,
+        title: child.title,
+        path,
+        depth,
+        count: countBookmarksIn(child),
+      });
+      walk(child, path, depth + 1);
+    }
+  }
+
+  walk(root, '', 0);
+  return results;
 }
 
 
